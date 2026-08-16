@@ -36,10 +36,9 @@ BUILDER           ?= docker buildx
 # default BUILDER, single node).
 CROSS_BUILDER_NAME ?=
 
-# Patches applied to the upstream tree, in order. Both are siderolabs-specific.
+# Patches applied to the upstream tree, in order. tag.patch is siderolabs-specific.
 PATCHES := \
-	tag.patch \
-	ttl.sh.patch
+	tag.patch
 
 # Bootstrap stages (seed the toolchain, amd64-only).
 BOOTSTRAP := stage0 stage1 stage2 stage3

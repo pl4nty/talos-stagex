@@ -65,4 +65,3 @@ release:
 
 - `tag.patch` — tag `registry-*` images with `:$(TAG)` (the StageX ref) in
   addition to `:latest`.
-- `ttl.sh.patch` — also push images to `ttl.sh` for ephemeral sharing.
