@@ -80,6 +80,7 @@ jobs:
           echo "$BUILDER_NODE_0_AUTH_TLS_KEY" > _out/key.pem
           docker buildx create --append --name nsc-remote --driver remote --platform linux/riscv64 tcp://buildkit-riscv64.tplant.com.au:1234 \
           --driver-opt cacert=${PWD}/_out/ca.pem,cert=${PWD}/_out/cert.pem,key=${PWD}/_out/key.pem
+          date +%s > _out/builder-start
         env:
           BUILDER_NODE_0_AUTH_TLS_CACERT: ${{ secrets.BUILDKIT_RISCV64_CACERT }}
           BUILDER_NODE_0_AUTH_TLS_CERT: ${{ secrets.BUILDKIT_RISCV64_CERT }}
@@ -109,7 +110,7 @@ jobs:
           STAGEX_REF: ${{ inputs.stagex_git_ref }}
         run: |
           make fetch-seed
-      - name: stage0
+      - name: build missing
         env:
           CROSS_BUILDER_NAME: stagex-amd64
           PROGRESS: plain
@@ -117,40 +118,16 @@ jobs:
             || 'registry.dev.siderolabs.io' }}/${{ github.repository_owner }}/stagex
           STAGEX_REF: ${{ inputs.stagex_git_ref }}
         run: |
-          make stage0
-      - name: stage1
-        env:
-          CROSS_BUILDER_NAME: stagex-amd64
-          PROGRESS: plain
-          REGISTRY_USERNAME: ${{ github.event_name != 'pull_request' && 'ghcr.io'
-            || 'registry.dev.siderolabs.io' }}/${{ github.repository_owner }}/stagex
-          STAGEX_REF: ${{ inputs.stagex_git_ref }}
-        run: |
-          make stage1
-      - name: stage2
-        env:
-          CROSS_BUILDER_NAME: stagex-amd64
-          PROGRESS: plain
-          REGISTRY_USERNAME: ${{ github.event_name != 'pull_request' && 'ghcr.io'
-            || 'registry.dev.siderolabs.io' }}/${{ github.repository_owner }}/stagex
-          STAGEX_REF: ${{ inputs.stagex_git_ref }}
-        run: |
-          make stage2
-      - name: stage3
-        env:
-          CROSS_BUILDER_NAME: stagex-amd64
-          PROGRESS: plain
-          REGISTRY_USERNAME: ${{ github.event_name != 'pull_request' && 'ghcr.io'
-            || 'registry.dev.siderolabs.io' }}/${{ github.repository_owner }}/stagex
-          STAGEX_REF: ${{ inputs.stagex_git_ref }}
-        run: |
-          make stage3
-      - name: core
-        env:
-          CROSS_BUILDER_NAME: stagex-amd64
-          PROGRESS: plain
-          REGISTRY_USERNAME: ${{ github.event_name != 'pull_request' && 'ghcr.io'
-            || 'registry.dev.siderolabs.io' }}/${{ github.repository_owner }}/stagex
-          STAGEX_REF: ${{ inputs.stagex_git_ref }}
-        run: |
-          make core
+          deadline=$(( $(cat _out/builder-start) + 10800 - 1200 ))
+          core=$(sed -n '/^CORE :=/,/^$/p' Makefile | sed 's/CORE :=//; s/\\//g')
+          tag=${STAGEX_REF:-$(sed -n 's/^STAGEX_REF *:= .*,\(.*\))$/\1/p' Makefile)}
+          for t in stage0 stage1 stage2 stage3 $core; do
+            case $t in stage*) img=bootstrap-$t ;; *) img=core-$t ;; esac
+            if crane digest "$REGISTRY_USERNAME/$img:$tag" >/dev/null 2>&1; then echo "skip $t"; continue; fi
+            left=$(( deadline - $(date +%s) ))
+            if [ $left -le 0 ]; then echo "out of time before $t"; break; fi
+            echo "build $t (${left}s left)"
+            rc=0; timeout $left make $t || rc=$?
+            if [ $rc -eq 124 ]; then echo "out of time in $t"; break; fi
+            [ $rc -eq 0 ] || exit $rc
+          done
